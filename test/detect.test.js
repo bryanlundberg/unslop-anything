@@ -5990,6 +5990,55 @@ test("clickable-div flags click handlers on header, footer and figure (issue #28
   assert.deepStrictEqual(linesFor("<figcaption onClick={open}>A</figcaption>\n"), []);
 });
 
+test("clickable-div flags click handlers on dl, dt, dd, ul and ol (issue #849)", () => {
+  const linesFor = (src, file = "a.tsx") =>
+    scanSource(src, file)
+      .filter((f) => f.rule === "clickable-div")
+      .map((f) => f.line);
+
+  // Issue #849 repro:
+  const repro = [
+    "export const Faq = ({ toggle, pick }) => (",
+    "  <>",
+    "    <dl>",
+    "      <dt onClick={() => toggle(0)}>Can I cancel any time?</dt>",
+    "      <dd onClick={() => toggle(0)}>Yes, from Settings.</dd>",
+    "    </dl>",
+    "    <ul onClick={pick}><li>Monthly</li></ul>",
+    "    <ol onClick={pick}><li>Step one</li></ol>",
+    "    <ul><li onClick={pick}>Yearly</li></ul>",
+    "  </>",
+    ");",
+  ].join("\n");
+  assert.deepStrictEqual(linesFor(repro, "Faq.tsx"), [4, 5, 7, 8, 9]);
+
+  // Each tag with the click handler forms the rule reads
+  for (const tag of ["dl", "dt", "dd", "ul", "ol"]) {
+    assert.deepStrictEqual(linesFor(`<${tag} onClick={toggle}>Item</${tag}>\n`), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} onClick$={toggle}>Item</${tag}>\n`), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} @click="toggle">Item</${tag}>\n`, "Faq.vue"), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} v-on:click="toggle">Item</${tag}>\n`, "Faq.vue"), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} x-on:click="toggle">Item</${tag}>\n`, "faq.html"), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} (click)="toggle()">Item</${tag}>\n`, "faq.component.html"), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} on:click={toggle}>Item</${tag}>\n`, "Faq.svelte"), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} wire:click="toggle">Item</${tag}>\n`, "faq.blade.php"), [1], tag);
+    assert.deepStrictEqual(linesFor(`<${tag} onclick="toggle()">Item</${tag}>\n`, "faq.html"), [1], tag);
+
+    // An interactive role with a tabIndex keeps it quiet, like li.
+    assert.deepStrictEqual(linesFor(`<${tag} onClick={toggle} role="button" tabIndex={0}>Item</${tag}>\n`), [], tag);
+    // Without a click handler there is nothing to report.
+    assert.deepStrictEqual(linesFor(`<${tag}>Item</${tag}>\n`), [], tag);
+  }
+
+  // <details><summary> is the native disclosure and stays quiet.
+  assert.deepStrictEqual(linesFor("<details><summary>Can I cancel?</summary>Yes.</details>\n"), []);
+  // Longer tags that start the same way, custom elements and PascalCase components stay quiet.
+  assert.deepStrictEqual(linesFor("<option onClick={pick}>Monthly</option>\n"), []);
+  assert.deepStrictEqual(linesFor("<dialog onClick={close}>Hi</dialog>\n"), []);
+  assert.deepStrictEqual(linesFor("<ul-list onClick={pick} />\n"), []);
+  assert.deepStrictEqual(linesFor("<List onClick={pick} />\n"), []);
+});
+
 test("clickable-div flags onClick on MUI and Chakra layout components like Box and Stack (issue #713)", () => {
   const linesFor = (src, file = "OrderRow.tsx") =>
     scanSource(src, file)
